@@ -1,0 +1,7 @@
+version: '3'
+
+tasks:
+  test:
+    desc: Run tests
+    cmds:
+      - go test -v -race -timeout 5m ./...
