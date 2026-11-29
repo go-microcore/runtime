@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"sync/atomic"
 	"time"
+
 	"github.com/mssola/useragent"
 	_ "go.microcore.dev/runtime"
 	rerrors "go.microcore.dev/runtime/errors"
@@ -31,9 +32,10 @@ const (
 )
 
 type (
-	serverStreamWithContext struct {
+	// ServerStreamWithContext wraps a gRPC stream with a custom context.
+	ServerStreamWithContext struct {
 		grpc.ServerStream
-		ctx context.Context
+		Ctx context.Context //nolint:containedctx // context is required to override ServerStream.Context
 	}
 
 	serverStreamWithLogger struct {
@@ -100,8 +102,8 @@ func (s *serverStreamWithTelemetry) SendMsg(m any) error {
 	return err
 }
 
-func (w *serverStreamWithContext) Context() context.Context {
-	return w.ctx
+func (w *ServerStreamWithContext) Context() context.Context {
+	return w.Ctx
 }
 
 func (w *serverStreamWithLogger) RecvMsg(m any) error {
@@ -217,6 +219,20 @@ func UnaryTelemetryInterceptor(telemetry telemetry.Manager) grpc.UnaryServerInte
 		defer span.End()
 
 		defer recoverTelemetryPanic(span)
+
+		if err := grpc.SetHeader(
+			ctx,
+			metadata.Pairs(
+				"x-trace-id",
+				span.SpanContext().TraceID().String(),
+			),
+		); err != nil {
+			logger.ErrorContext(
+				ctx,
+				"failed to set trace id header",
+				slog.Any("error", err),
+			)
+		}
 
 		resp, err := handler(ctx, req)
 
@@ -379,14 +395,14 @@ func StreamContextInterceptor(
 	info *grpc.StreamServerInfo,
 	handler grpc.StreamHandler,
 ) error {
-	if _, ok := ss.(*serverStreamWithContext); ok {
+	if _, ok := ss.(*ServerStreamWithContext); ok {
 		return handler(srv, ss)
 	}
 	return handler(
 		srv,
-		&serverStreamWithContext{
+		&ServerStreamWithContext{
 			ServerStream: ss,
-			ctx:          ss.Context(),
+			Ctx:          ss.Context(),
 		},
 	)
 }
@@ -432,6 +448,20 @@ func StreamTelemetryInterceptor(telemetry telemetry.Manager) grpc.StreamServerIn
 		defer span.End()
 
 		defer recoverTelemetryPanic(span)
+
+		if err := grpc.SetHeader(
+			ctx,
+			metadata.Pairs(
+				"x-trace-id",
+				span.SpanContext().TraceID().String(),
+			),
+		); err != nil {
+			logger.ErrorContext(
+				ctx,
+				"failed to set trace id header",
+				slog.Any("error", err),
+			)
+		}
 
 		err := handler(
 			srv,
@@ -625,11 +655,11 @@ func setStreamContext(
 	ss grpc.ServerStream,
 	ctx context.Context,
 ) grpc.ServerStream {
-	stream, ok := ss.(*serverStreamWithContext)
+	stream, ok := ss.(*ServerStreamWithContext)
 	if !ok {
 		panic("stream context interceptor must be first in chain")
 	}
-	stream.ctx = ctx
+	stream.Ctx = ctx
 	return stream
 }
 

@@ -16,7 +16,7 @@ type (
 )
 
 func New(group string, opts ...Option) (message.Subscriber, error) {
-	p := &subscriber{
+	s := &subscriber{
 		config: redisstream.SubscriberConfig{
 			Unmarshaller:                  redisstream.DefaultMarshallerUnmarshaller{},
 			Consumer:                      uuid.NewString(),
@@ -35,12 +35,12 @@ func New(group string, opts ...Option) (message.Subscriber, error) {
 	}
 
 	for _, opt := range opts {
-		if err := opt(p); err != nil {
+		if err := opt(s); err != nil {
 			return nil, err
 		}
 	}
 
-	subscriber, err := redisstream.NewSubscriber(p.config, p.logger)
+	subscriber, err := redisstream.NewSubscriber(s.config, s.logger)
 	if err != nil {
 		return nil, err
 	}

@@ -20,7 +20,7 @@ func New(opts ...Option) (message.Publisher, error) {
 			Marshaler: nats.GobMarshaler{},
 			JetStream: nats.JetStreamConfig{
 				Disabled:      false,
-				AutoProvision: false,
+				AutoProvision: true,
 				TrackMsgID:    true,
 			},
 		},

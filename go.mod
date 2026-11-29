@@ -1,6 +1,6 @@
 module go.microcore.dev/runtime
 
-go 1.26.1
+go 1.26.7
 
 require (
 	github.com/IBM/sarama v1.43.3

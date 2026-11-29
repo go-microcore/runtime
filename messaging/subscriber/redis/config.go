@@ -14,7 +14,7 @@ const (
 	DefaultMaxIdleTime                   = 2 * time.Minute
 	DefaultCheckConsumersInterval        = 1 * time.Minute
 	DefaultConsumerTimeout               = 5 * time.Minute
-	DefaultOldestId                      = "$"
-	DefaultFanOutOldestId                = "$"
+	DefaultOldestId                      = "0"
+	DefaultFanOutOldestId                = "0"
 	DefaultDisableIndefiniteInitialBlock = true
 )

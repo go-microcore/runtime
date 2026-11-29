@@ -112,7 +112,7 @@ func (r *r) Shutdown(ctx context.Context, code int) error {
 		return ctx.Err()
 	case err := <-ch:
 		if err == nil {
-			logger.Debug("database connection closed")
+			logger.Debug("connection closed")
 		}
 		return err
 	}

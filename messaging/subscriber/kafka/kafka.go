@@ -20,6 +20,7 @@ type (
 func New(group string, opts ...Option) (message.Subscriber, error) {
 	saramaSubscriberConfig := kafka.DefaultSaramaSubscriberConfig()
 	saramaSubscriberConfig.Consumer.Offsets.Initial = sarama.OffsetOldest
+	saramaSubscriberConfig.Consumer.Offsets.AutoCommit.Enable = false
 
 	s := &subscriber{
 		config: kafka.SubscriberConfig{

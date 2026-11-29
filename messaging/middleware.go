@@ -14,7 +14,7 @@ import (
 func RecoveryMiddleware(
 	ctx context.Context,
 	descriptor Descriptor,
-	headers *Headers,
+	headers Headers,
 	msg any,
 	handler HandleFn,
 ) error {
@@ -37,7 +37,7 @@ func RecoveryMiddleware(
 func LoggingMiddleware(
 	ctx context.Context,
 	descriptor Descriptor,
-	headers *Headers,
+	headers Headers,
 	msg any,
 	handler HandleFn,
 ) error {
@@ -61,7 +61,7 @@ func LoggingMiddleware(
 func ErrorsMiddleware(
 	ctx context.Context,
 	descriptor Descriptor,
-	headers *Headers,
+	headers Headers,
 	msg any,
 	handler HandleFn,
 ) error {

@@ -15,6 +15,7 @@ import (
 	_ "go.microcore.dev/runtime"
 	"go.microcore.dev/runtime/log"
 	"go.microcore.dev/runtime/shutdown"
+	"go.microcore.dev/runtime/telemetry"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -22,6 +23,8 @@ type (
 	Manager interface {
 		Subscribe(ctx context.Context, router ...Router) error
 		Publish(ctx context.Context, service string, message Message) error
+		RawPublish(ctx context.Context, service string, message RawMessage) error
+		SetTelemetryManager(telemetry telemetry.Manager)
 		GetShutdownTimeout() time.Duration
 		GetShutdownHandler() bool
 		Shutdown(ctx context.Context, code int) error
@@ -30,6 +33,7 @@ type (
 	manager struct {
 		subscriber      message.Subscriber
 		publisher       message.Publisher
+		telemetry       telemetry.Manager
 		shutdownTimeout time.Duration
 		shutdownHandler bool
 		shuttingDown    atomic.Bool
@@ -39,14 +43,20 @@ type (
 	envelope struct {
 		Version    uint16     `msgpack:"v"`
 		Descriptor Descriptor `msgpack:"d"`
-		Headers    *Headers   `msgpack:"h,omitempty"`
+		Headers    Headers    `msgpack:"h,omitempty"`
 		Body       []byte     `msgpack:"b"`
 	}
 
 	Message struct {
 		Descriptor Descriptor
-		Headers    *Headers
+		Headers    Headers
 		Body       proto.Message
+	}
+
+	RawMessage struct {
+		Descriptor Descriptor
+		Headers    Headers
+		Body       []byte
 	}
 
 	Descriptor struct {
@@ -109,8 +119,14 @@ func (m *manager) Publish(ctx context.Context, service string, msg Message) erro
 		return fmt.Errorf("descriptor action empty")
 	}
 
-	if msg.Body == nil {
-		return fmt.Errorf("body empty")
+	// Telemetry
+	if m.telemetry != nil {
+		m.telemetry.GetPropagator().Inject(
+			ctx,
+			HeadersCarrier{
+				Headers: msg.Headers,
+			},
+		)
 	}
 
 	body, err := proto.Marshal(msg.Body)
@@ -124,6 +140,67 @@ func (m *manager) Publish(ctx context.Context, service string, msg Message) erro
 			Descriptor: msg.Descriptor,
 			Headers:    msg.Headers,
 			Body:       body,
+		},
+	)
+	if err != nil {
+		return err
+	}
+
+	if err := m.publisher.Publish(
+		service,
+		message.NewMessageWithContext(
+			ctx,
+			watermill.NewUUID(),
+			payload,
+		),
+	); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (m *manager) RawPublish(ctx context.Context, service string, msg RawMessage) error {
+	if m.publisher == nil {
+		return fmt.Errorf("publisher not defined")
+	}
+
+	if m.shuttingDown.Load() {
+		return fmt.Errorf("shutting down")
+	}
+
+	if service == "" {
+		return fmt.Errorf("service empty")
+	}
+
+	if msg.Descriptor.Namespace == "" {
+		return fmt.Errorf("descriptor namesapce empty")
+	}
+
+	if msg.Descriptor.Resource == "" {
+		return fmt.Errorf("descriptor resource empty")
+	}
+
+	if msg.Descriptor.Action == "" {
+		return fmt.Errorf("descriptor action empty")
+	}
+
+	// Telemetry
+	if m.telemetry != nil {
+		m.telemetry.GetPropagator().Inject(
+			ctx,
+			HeadersCarrier{
+				Headers: msg.Headers,
+			},
+		)
+	}
+
+	payload, err := msgpack.Marshal(
+		envelope{
+			Version:    protocolVersion,
+			Descriptor: msg.Descriptor,
+			Headers:    msg.Headers,
+			Body:       msg.Body,
 		},
 	)
 	if err != nil {
@@ -165,7 +242,7 @@ func (m *manager) Subscribe(ctx context.Context, router ...Router) error {
 						return
 					}
 					m.wg.Go(func() {
-						r.handle(ctx, message)
+						r.handle(ctx, message, m.telemetry)
 					})
 				}
 			}
@@ -173,6 +250,10 @@ func (m *manager) Subscribe(ctx context.Context, router ...Router) error {
 	}
 
 	return nil
+}
+
+func (m *manager) SetTelemetryManager(telemetry telemetry.Manager) {
+	m.telemetry = telemetry
 }
 
 func (m *manager) GetShutdownTimeout() time.Duration {

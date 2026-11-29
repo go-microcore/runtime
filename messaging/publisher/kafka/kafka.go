@@ -18,6 +18,9 @@ type (
 func New(opts ...Option) (message.Publisher, error) {
 	config := sarama.NewConfig()
 
+	config.Producer.RequiredAcks = sarama.WaitForAll
+	config.Producer.Return.Successes = true
+
 	p := &publisher{
 		config: kafka.PublisherConfig{
 			Marshaler:             kafka.DefaultMarshaler{},

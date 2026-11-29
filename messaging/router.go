@@ -7,6 +7,10 @@ import (
 
 	"github.com/ThreeDotsLabs/watermill/message"
 	"github.com/vmihailenco/msgpack/v5"
+	"go.microcore.dev/runtime/telemetry"
+	"go.opentelemetry.io/otel/attribute"
+	otelcodes "go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -16,7 +20,7 @@ type (
 		Channel() string
 		WithMiddlewares(middlewares ...Middleware) *router
 		RegisterHandler(opts ...HandlerOption) error
-		handle(ctx context.Context, message *message.Message)
+		handle(ctx context.Context, message *message.Message, telemetry telemetry.Manager)
 	}
 
 	router struct {
@@ -36,7 +40,7 @@ type (
 	Middleware func(
 		ctx context.Context,
 		descriptor Descriptor,
-		headers *Headers,
+		headers Headers,
 		msg any,
 		handler HandleFn,
 	) error
@@ -98,6 +102,7 @@ func (r *router) RegisterHandler(opts ...HandlerOption) error {
 func (r *router) handle(
 	ctx context.Context,
 	message *message.Message,
+	telemetry telemetry.Manager,
 ) {
 	var env envelope
 
@@ -111,17 +116,22 @@ func (r *router) handle(
 		return
 	}
 
-	handler := r.handlers[env.Descriptor]
-	if handler == nil {
-		message.Nack()
+	handler, ok := r.handlers[env.Descriptor]
+	if !ok {
+		message.Ack()
 		return
 	}
 
-	body := handler.messageType.New().Interface()
+	var body any
 
-	if err := proto.Unmarshal(env.Body, body); err != nil {
-		message.Nack()
-		return
+	if handler.messageType == nil {
+		body = env.Body
+	} else {
+		body = handler.messageType.New().Interface()
+		if err := proto.Unmarshal(env.Body, body.(proto.Message)); err != nil {
+			message.Nack()
+			return
+		}
 	}
 
 	h := handler.handle
@@ -140,13 +150,46 @@ func (r *router) handle(
 		}
 	}
 
-	if err := h(ctx, body); err != nil {
-		// Asynchronous message processing is at-most-once. Failed messages are logged
-		// and acknowledged. Retry and Dead Letter Queue support will be added in a
-		// future release.
+	if telemetry == nil {
+		if err := h(ctx, body); err != nil {
+			message.Nack()
+			return
+		}
 		message.Ack()
+		return
 	}
 
+	ctx = telemetry.GetPropagator().Extract(
+		ctx,
+		HeadersCarrier{
+			Headers: env.Headers,
+		},
+	)
+
+	ctx, span := telemetry.GetTracer().Start(ctx, "incoming message")
+	defer span.End()
+
+	defer recoverTelemetryPanic(span)
+
+	err := h(ctx, body)
+
+	span.SetAttributes(
+		attribute.Int("version", int(env.Version)),
+		attribute.String("service", r.Channel()),
+		attribute.String("namespace", env.Descriptor.Namespace),
+		attribute.String("resource", env.Descriptor.Resource),
+		attribute.String("action", env.Descriptor.Action),
+		attribute.Bool("result", err == nil),
+	)
+
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(otelcodes.Error, err.Error())
+		message.Nack()
+		return
+	}
+
+	span.SetStatus(otelcodes.Ok, "")
 	message.Ack()
 }
 
@@ -164,6 +207,28 @@ func WithHandler[T proto.Message](fn func(context.Context, T) error) HandlerOpti
 			messageType: zero.ProtoReflect().Type(),
 			handle: func(ctx context.Context, msg any) error {
 				return fn(ctx, msg.(T))
+			},
+		}
+
+		return nil
+	}
+}
+
+func WithRawHandler(fn func(context.Context, []byte) error) HandlerOption {
+	return func(cfg *handlerConfig) error {
+		if cfg.handler != nil {
+			return fmt.Errorf("handler already defined")
+		}
+
+		cfg.handler = &handler{
+			messageType: nil,
+			handle: func(ctx context.Context, msg any) error {
+				payload, ok := msg.([]byte)
+				if !ok {
+					return fmt.Errorf("expected []byte, got %T", msg)
+				}
+
+				return fn(ctx, payload)
 			},
 		}
 
@@ -199,5 +264,18 @@ func WithMiddlewares(middlewares ...Middleware) HandlerOption {
 	return func(cfg *handlerConfig) error {
 		cfg.middlewares = append(cfg.middlewares, middlewares...)
 		return nil
+	}
+}
+
+func recoverTelemetryPanic(
+	span trace.Span,
+) {
+	if rec := recover(); rec != nil {
+		span.RecordError(fmt.Errorf("%v", rec))
+		span.SetStatus(
+			otelcodes.Error,
+			"panic",
+		)
+		panic(rec)
 	}
 }

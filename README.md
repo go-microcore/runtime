@@ -1,7 +1,6 @@
 # Microcore Runtime
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Go Report Card](https://goreportcard.com/badge/github.com/go-microcore/runtime)](https://goreportcard.com/report/github.com/go-microcore/runtime)
 
 > **⚠️ Beta Version — Use With Caution**
 >
@@ -18,6 +17,10 @@ Microcore Runtime is the shared execution layer for building resilient, observab
   - Environment and file-based configuration
   - Support for strings, booleans, integers, durations, and binary values
   - Default values and predictable startup configuration
+- Error Handling
+  - Structured error type with descriptive messages and machine-readable error codes
+  - Standardized error categories
+  - Consistent error semantics across service boundaries and runtime components
 - Structured Logging
   - Go slog integration
   - Structured metadata and contextual logging

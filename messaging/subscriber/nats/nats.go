@@ -16,7 +16,7 @@ type (
 )
 
 func New(group string, opts ...Option) (message.Subscriber, error) {
-	p := &subscriber{
+	s := &subscriber{
 		config: nats.SubscriberConfig{
 			QueueGroupPrefix: group,
 			SubscribersCount: DefaultSubscribersCount,
@@ -26,7 +26,7 @@ func New(group string, opts ...Option) (message.Subscriber, error) {
 			Unmarshaler:      nats.GobMarshaler{},
 			JetStream: nats.JetStreamConfig{
 				Disabled:      false,
-				AutoProvision: false,
+				AutoProvision: true,
 				SubscribeOptions: []natsgo.SubOpt{
 					natsgo.AckExplicit(),
 					natsgo.DeliverAll(),
@@ -38,12 +38,12 @@ func New(group string, opts ...Option) (message.Subscriber, error) {
 	}
 
 	for _, opt := range opts {
-		if err := opt(p); err != nil {
+		if err := opt(s); err != nil {
 			return nil, err
 		}
 	}
 
-	subscriber, err := nats.NewSubscriber(p.config, p.logger)
+	subscriber, err := nats.NewSubscriber(s.config, s.logger)
 	if err != nil {
 		return nil, err
 	}
